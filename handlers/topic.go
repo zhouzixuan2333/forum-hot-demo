@@ -15,8 +15,8 @@ type TopicHandler struct {
     heatSvc *services.HeatService
 }
 
-func NewTopicHandler() *TopicHandler {
-    return &TopicHandler{heatSvc: services.NewHeatService()}
+func NewTopicHandler(heatSvc *services.HeatService) *TopicHandler {
+	return &TopicHandler{heatSvc: heatSvc}
 }
 
 type CreateTopicReq struct {
