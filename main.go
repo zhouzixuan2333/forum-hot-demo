@@ -44,7 +44,7 @@ func main() {
 
     // 初始化 Services
     heatSvc := services.NewHeatService(rdb)
-    services.NewBatchService(heatSvc)
+    batchSvc := services.NewBatchService(heatSvc)
 
     // 启动热度同步 worker
     stopCh := make(chan struct{})
@@ -60,7 +60,7 @@ func main() {
     e.Use(echomiddleware.CORS())
 
     // 设置路由
-    routes.Setup(e)
+    routes.Setup(e, heatSvc, batchSvc)
 
     // 启动服务器
     log.Printf("Server starting on port %s", config.App.Server.Port)

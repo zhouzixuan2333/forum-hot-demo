@@ -50,7 +50,7 @@ func Init() {
 			Port:     getEnv("DB_PORT", "3306"),
 			User:     getEnv("DB_USER", "root"),
 			Password: getEnv("DB_PASSWORD", ""),
-			Database: getEnv("DB_NAME", "forum_hot"),
+			Database: getEnv("DB_NAME", "forum_demo"),
 		},
 		Redis: RedisConfig{
 			Host: getEnv("REDIS_HOST", "localhost"),

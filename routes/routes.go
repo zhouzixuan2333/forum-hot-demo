@@ -6,20 +6,21 @@ import (
 
 	"forum-hot-demo/handlers"
 	"forum-hot-demo/middleware"
+	"forum-hot-demo/services"
 )
 
-func Setup(e *echo.Echo) {
+func Setup(e *echo.Echo, heatSvc *services.HeatService, batchSvc *services.BatchService) {
 	e.Use(echomiddleware.Logger())
 	e.Use(echomiddleware.Recover())
 	e.Use(echomiddleware.CORS())
 
 	authH := handlers.NewAuthHandler()
 	userH := handlers.NewUserHandler()
-	topicH := handlers.NewTopicHandler(nil)
-	hotH := handlers.NewHotHandler(nil)
-	likeH := handlers.NewLikeHandler(nil)
-	commentH := handlers.NewCommentHandler(nil)
-	batchH := handlers.NewBatchHandler(nil)
+	topicH := handlers.NewTopicHandler(heatSvc)
+	hotH := handlers.NewHotHandler(heatSvc)
+	likeH := handlers.NewLikeHandler(heatSvc)
+	commentH := handlers.NewCommentHandler(heatSvc)
+	batchH := handlers.NewBatchHandler(batchSvc)
 
 	api := e.Group("/api")
 
