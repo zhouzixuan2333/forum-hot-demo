@@ -9,6 +9,7 @@ import (
 	"forum-hot-demo/models"
 
 	"github.com/redis/go-redis/v9"
+	"gorm.io/gorm"
 )
 
 type HeatService struct {
@@ -27,14 +28,37 @@ func (s *HeatService) hotListKey() string {
 	return "hot:topics"
 }
 
+func (s *HeatService) AddHeat(topicID int64, delta int, reason string) error {
+	if err := models.DB.Transaction(func(tx *gorm.DB) error {
+		return s.AddHeatInTx(tx, topicID, delta, reason)
+	}); err != nil {
+		return err
+	}
+	return s.SyncHeatToRedis(topicID)
+}
+
+func (s *HeatService) AddHeatInTx(tx *gorm.DB, topicID int64, delta int, reason string) error {
+	result := tx.Model(&models.Topic{}).
+		Where("id = ?", topicID).
+		UpdateColumn("heat_score", gorm.Expr("heat_score + ?", delta))
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+
+	logEntry := &models.HeatLog{
+		TopicID: topicID,
+		Delta:   delta,
+		Reason:  reason,
+	}
+	return tx.Create(logEntry).Error
+}
+
 func (s *HeatService) AddHeatAsync(topicID int64, delta int, reason string) {
 	go func() {
-		logEntry := &models.HeatLog{
-			TopicID: topicID,
-			Delta:   delta,
-			Reason:  reason,
-		}
-		models.DB.Create(logEntry)
+		_ = s.AddHeat(topicID, delta, reason)
 	}()
 }
 

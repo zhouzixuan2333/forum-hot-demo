@@ -2,7 +2,6 @@ package routes
 
 import (
 	"github.com/labstack/echo/v4"
-	echomiddleware "github.com/labstack/echo/v4/middleware"
 
 	"forum-hot-demo/handlers"
 	"forum-hot-demo/middleware"
@@ -10,10 +9,6 @@ import (
 )
 
 func Setup(e *echo.Echo, heatSvc *services.HeatService, batchSvc *services.BatchService) {
-	e.Use(echomiddleware.Logger())
-	e.Use(echomiddleware.Recover())
-	e.Use(echomiddleware.CORS())
-
 	authH := handlers.NewAuthHandler()
 	userH := handlers.NewUserHandler()
 	topicH := handlers.NewTopicHandler(heatSvc)
@@ -35,8 +30,8 @@ func Setup(e *echo.Echo, heatSvc *services.HeatService, batchSvc *services.Batch
 
 	// Topics
 	api.GET("/topics", topicH.ListTopics)
-	api.GET("/topics/:id", topicH.GetTopic)
 	api.GET("/topics/search", topicH.SearchTopics)
+	api.GET("/topics/:id", topicH.GetTopic)
 	api.POST("/topics", topicH.CreateTopic, middleware.AuthRequired)
 
 	// Hot

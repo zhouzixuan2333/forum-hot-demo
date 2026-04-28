@@ -1,15 +1,15 @@
 package handlers
 
 import (
-    "strconv"
-    "github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v4"
+	"strconv"
 )
 
 func parseID(s string) int64 {
-    id, _ := strconv.ParseInt(s, 10, 64)
-    return id
+	id, _ := strconv.ParseInt(s, 10, 64)
+	return id
 }
 
 func badRequest(c echo.Context, msg string) error {
-    return echo.NewHTTPError(400, msg)
+	return echo.NewHTTPError(400, msg)
 }

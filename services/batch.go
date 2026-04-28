@@ -1,7 +1,11 @@
 package services
 
 import (
+	"errors"
+
 	"forum-hot-demo/models"
+
+	"gorm.io/gorm"
 )
 
 type BatchService struct {
@@ -20,27 +24,66 @@ type BatchLikeResult struct {
 
 func (s *BatchService) BatchLikeTopics(userID int64, topicIDs []int64) []BatchLikeResult {
 	results := make([]BatchLikeResult, len(topicIDs))
-	tx := models.DB.Begin()
-	for i, topicID := range topicIDs {
-		var existing models.Like
-		err := tx.Where("user_id = ? AND topic_id = ?", userID, topicID).First(&existing).Error
-		if err == nil {
-			results[i] = BatchLikeResult{TopicID: topicID, Success: false, ErrorMsg: "already liked"}
-			continue
+	successIDs := make([]int64, 0, len(topicIDs))
+	err := models.DB.Transaction(func(tx *gorm.DB) error {
+		for i, topicID := range topicIDs {
+			results[i].TopicID = topicID
+			if topicID == 0 {
+				results[i].Success = false
+				results[i].ErrorMsg = "invalid topic id"
+				continue
+			}
+
+			var topic models.Topic
+			if err := tx.First(&topic, topicID).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					results[i].Success = false
+					results[i].ErrorMsg = "topic not found"
+					continue
+				}
+				return err
+			}
+
+			var count int64
+			if err := tx.Model(&models.Like{}).
+				Where("user_id = ? AND topic_id = ?", userID, topicID).
+				Count(&count).Error; err != nil {
+				return err
+			}
+			if count > 0 {
+				results[i].Success = false
+				results[i].ErrorMsg = "already liked"
+				continue
+			}
+
+			like := &models.Like{UserID: userID, TopicID: topicID}
+			if err := tx.Create(like).Error; err != nil {
+				return err
+			}
+			if err := s.heatSvc.AddHeatInTx(tx, topicID, 1, "batch_like"); err != nil {
+				return err
+			}
+			results[i].Success = true
+			successIDs = append(successIDs, topicID)
 		}
-		like := &models.Like{UserID: userID, TopicID: topicID}
-		if err := tx.Create(like).Error; err != nil {
-			results[i] = BatchLikeResult{TopicID: topicID, Success: false, ErrorMsg: "insert failed"}
-			tx.Rollback()
-			return results
+		return nil
+	})
+	if err != nil {
+		for i := range results {
+			if results[i].TopicID == 0 {
+				results[i].TopicID = topicIDs[i]
+			}
+			if results[i].Success {
+				results[i].Success = false
+				results[i].ErrorMsg = "batch rolled back"
+			} else if results[i].ErrorMsg == "" {
+				results[i].ErrorMsg = "batch rolled back"
+			}
 		}
-		results[i] = BatchLikeResult{TopicID: topicID, Success: true}
+		return results
 	}
-	tx.Commit()
-	for _, r := range results {
-		if r.Success {
-			s.heatSvc.AddHeatAsync(r.TopicID, 1, "like")
-		}
+	for _, topicID := range successIDs {
+		_ = s.heatSvc.SyncHeatToRedis(topicID)
 	}
 	return results
 }

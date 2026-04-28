@@ -1,12 +1,14 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/labstack/echo/v4"
+	"gorm.io/gorm"
 
-	"forum-hot-demo/models"
 	"forum-hot-demo/middleware"
+	"forum-hot-demo/models"
 	"forum-hot-demo/services"
 )
 
@@ -24,27 +26,63 @@ func (h *LikeHandler) LikeTopic(c echo.Context) error {
 	if topicID == 0 {
 		return badRequest(c, "invalid topic id")
 	}
-	var existing models.Like
-	err := models.DB.Where("user_id = ? AND topic_id = ?", userID, topicID).First(&existing).Error
-	if err == nil {
-		return echo.NewHTTPError(http.StatusConflict, "already liked this topic")
-	}
-	like := &models.Like{UserID: userID, TopicID: topicID}
-	if err := models.DB.Create(like).Error; err != nil {
+	if err := models.DB.Transaction(func(tx *gorm.DB) error {
+		var topic models.Topic
+		if err := tx.First(&topic, topicID).Error; err != nil {
+			return err
+		}
+		var count int64
+		if err := tx.Model(&models.Like{}).
+			Where("user_id = ? AND topic_id = ?", userID, topicID).
+			Count(&count).Error; err != nil {
+			return err
+		}
+		if count > 0 {
+			return echo.NewHTTPError(http.StatusConflict, "already liked this topic")
+		}
+		like := &models.Like{UserID: userID, TopicID: topicID}
+		if err := tx.Create(like).Error; err != nil {
+			return err
+		}
+		return h.heatSvc.AddHeatInTx(tx, topicID, 1, "like")
+	}); err != nil {
+		if httpErr, ok := err.(*echo.HTTPError); ok {
+			return httpErr
+		}
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return echo.NewHTTPError(http.StatusNotFound, "topic not found")
+		}
 		return echo.NewHTTPError(http.StatusInternalServerError, "like failed")
 	}
-	h.heatSvc.AddHeatAsync(topicID, 1, "like")
+	_ = h.heatSvc.SyncHeatToRedis(topicID)
 	return c.JSON(http.StatusCreated, map[string]string{"message": "like success"})
 }
 
 func (h *LikeHandler) UnlikeTopic(c echo.Context) error {
 	userID := middleware.GetUserID(c)
 	topicID := parseID(c.Param("id"))
-	result := models.DB.Where("user_id = ? AND topic_id = ?", userID, topicID).Delete(&models.Like{})
-	if result.RowsAffected == 0 {
-		return echo.NewHTTPError(http.StatusNotFound, "like not found")
+	if topicID == 0 {
+		return badRequest(c, "invalid topic id")
 	}
-	h.heatSvc.AddHeatAsync(topicID, -1, "unlike")
+	if err := models.DB.Transaction(func(tx *gorm.DB) error {
+		result := tx.Where("user_id = ? AND topic_id = ?", userID, topicID).Delete(&models.Like{})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return echo.NewHTTPError(http.StatusNotFound, "like not found")
+		}
+		return h.heatSvc.AddHeatInTx(tx, topicID, -1, "unlike")
+	}); err != nil {
+		if httpErr, ok := err.(*echo.HTTPError); ok {
+			return httpErr
+		}
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return echo.NewHTTPError(http.StatusNotFound, "topic not found")
+		}
+		return echo.NewHTTPError(http.StatusInternalServerError, "unlike failed")
+	}
+	_ = h.heatSvc.SyncHeatToRedis(topicID)
 	return c.JSON(http.StatusOK, map[string]string{"message": "unlike success"})
 }
 
